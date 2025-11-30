@@ -15,7 +15,6 @@
     "@clerk/nextjs": "^6.30.0",
     "@prisma/client": "^5.7.1",
     "@radix-ui/react-slot": "^1.2.3",
-    "@supabase/supabase-js": "^2.38.4",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "framer-motion": "^12.23.12",

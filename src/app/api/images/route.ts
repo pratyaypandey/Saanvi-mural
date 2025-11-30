@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
-import { supabase, IMAGE_BUCKET, MAX_FILE_SIZE, SUPPORTED_IMAGE_TYPES } from '@/lib/supabase'
 import sharp from 'sharp'
+import { writeFile } from 'fs/promises'
+import path from 'path'
+
+const MAX_FILE_SIZE = 50 * 1024 * 1024 // 50MB
+const SUPPORTED_IMAGE_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/avif']
 
 export async function GET() {
   try {
@@ -10,16 +14,21 @@ export async function GET() {
       orderBy: { order: 'asc' },
       select: {
         id: true,
-        url: true,
-        alt: true,
         filename: true,
+        alt: true,
         fileSize: true,
         dimensions: true,
         uploadedAt: true
       }
     })
-    
-    return NextResponse.json(images)
+
+    // Add URL field dynamically based on filename
+    const imagesWithUrls = images.map(image => ({
+      ...image,
+      url: `/images/mural/${image.filename}`
+    }))
+
+    return NextResponse.json(imagesWithUrls)
   } catch (error) {
     console.error('Fetch error:', error)
     return NextResponse.json(
@@ -34,7 +43,7 @@ export async function POST(request: NextRequest) {
     const formData = await request.formData()
     const file = formData.get('file') as File
     const alt = formData.get('alt') as string
-    
+
     if (!file) {
       return NextResponse.json(
         { error: 'No file provided' },
@@ -58,68 +67,38 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Check total storage usage
-    const totalStorage = await prisma.image.aggregate({
-      where: { isActive: true },
-      _sum: { fileSize: true }
-    })
-    
-    const currentUsage = totalStorage._sum.fileSize || 0
-    if (currentUsage + file.size > 1 * 1024 * 1024 * 1024) { // 1GB limit
-      return NextResponse.json(
-        { error: 'Storage limit reached. Please delete some images first.' },
-        { status: 400 }
-      )
-    }
-
     // Generate unique filename
     const timestamp = Date.now()
     const fileExtension = file.name.split('.').pop()
     const filename = `mural-${timestamp}.${fileExtension}`
-    const storagePath = `${IMAGE_BUCKET}/${filename}`
 
-    // Upload to Supabase Storage
-    const { error: uploadError } = await supabase.storage
-      .from(IMAGE_BUCKET)
-      .upload(filename, file, {
-        cacheControl: '3600',
-        upsert: false
-      })
+    // Convert file to buffer
+    const arrayBuffer = await file.arrayBuffer()
+    const buffer = Buffer.from(arrayBuffer)
 
-    if (uploadError) {
-      console.error('Supabase upload error:', uploadError)
-      return NextResponse.json(
-        { error: 'Failed to upload image to storage' },
-        { status: 500 }
-      )
-    }
-
-    // Get public URL
-    const { data: urlData } = supabase.storage
-      .from(IMAGE_BUCKET)
-      .getPublicUrl(filename)
-
-    // Get actual image dimensions using Sharp
+    // Get image dimensions using Sharp
     let dimensions = null
     try {
-      const arrayBuffer = await file.arrayBuffer()
-      const buffer = Buffer.from(arrayBuffer)
       const metadata = await sharp(buffer).metadata()
-      dimensions = { 
-        width: metadata.width || 0, 
-        height: metadata.height || 0 
+      dimensions = {
+        width: metadata.width || 0,
+        height: metadata.height || 0
       }
     } catch (error) {
       console.warn('Could not get image dimensions:', error)
       dimensions = { width: 0, height: 0 }
     }
 
+    // Save file to public/images/mural directory
+    const publicDir = path.join(process.cwd(), 'public', 'images', 'mural')
+    const filePath = path.join(publicDir, filename)
+
+    await writeFile(filePath, buffer)
+
     // Save to database
     const image = await prisma.image.create({
       data: {
         filename,
-        url: urlData.publicUrl,
-        storagePath,
         alt: alt || filename.replace(/\.[^/.]+$/, ""),
         fileSize: file.size,
         mimeType: file.type,
@@ -127,8 +106,11 @@ export async function POST(request: NextRequest) {
         order: 0
       }
     })
-    
-    return NextResponse.json(image)
+
+    return NextResponse.json({
+      ...image,
+      url: `/images/mural/${filename}`
+    })
   } catch (error) {
     console.error('Upload error:', error)
     return NextResponse.json(
@@ -136,4 +118,4 @@ export async function POST(request: NextRequest) {
       { status: 500 }
     )
   }
-} 
+}

@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
-import { supabase, MAX_FILE_SIZE, SUPPORTED_IMAGE_TYPES } from '@/lib/supabase'
 import sharp from 'sharp'
+import { writeFile } from 'fs/promises'
+import path from 'path'
 
-const FOOD_IMAGE_BUCKET = 'food-images'
+const MAX_FILE_SIZE = 50 * 1024 * 1024 // 50MB
+const SUPPORTED_IMAGE_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/avif']
 
 export async function GET() {
   try {
@@ -12,16 +14,21 @@ export async function GET() {
       orderBy: { order: 'asc' },
       select: {
         id: true,
-        url: true,
-        alt: true,
         filename: true,
+        alt: true,
         fileSize: true,
         dimensions: true,
         uploadedAt: true
       }
     })
-    
-    return NextResponse.json(images)
+
+    // Add URL field dynamically based on filename
+    const imagesWithUrls = images.map(image => ({
+      ...image,
+      url: `/images/food/${image.filename}`
+    }))
+
+    return NextResponse.json(imagesWithUrls)
   } catch (error) {
     console.error('Fetch error:', error)
     return NextResponse.json(
@@ -36,7 +43,7 @@ export async function POST(request: NextRequest) {
     const formData = await request.formData()
     const file = formData.get('file') as File
     const alt = formData.get('alt') as string
-    
+
     if (!file) {
       return NextResponse.json(
         { error: 'No file provided' },
@@ -44,6 +51,7 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    // Validate file size
     if (file.size > MAX_FILE_SIZE) {
       return NextResponse.json(
         { error: `File too large. Maximum size is ${MAX_FILE_SIZE / (1024 * 1024)}MB` },
@@ -51,6 +59,7 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    // Validate file type
     if (!SUPPORTED_IMAGE_TYPES.includes(file.type)) {
       return NextResponse.json(
         { error: 'Unsupported file type. Please use JPEG, PNG, WebP, or AVIF' },
@@ -58,62 +67,38 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const totalStorage = await prisma.foodImage.aggregate({
-      where: { isActive: true },
-      _sum: { fileSize: true }
-    })
-    
-    const currentUsage = totalStorage._sum.fileSize || 0
-    if (currentUsage + file.size > 1 * 1024 * 1024 * 1024) {
-      return NextResponse.json(
-        { error: 'Storage limit reached. Please delete some images first.' },
-        { status: 400 }
-      )
-    }
-
+    // Generate unique filename
     const timestamp = Date.now()
     const fileExtension = file.name.split('.').pop()
     const filename = `food-${timestamp}.${fileExtension}`
-    const storagePath = `${FOOD_IMAGE_BUCKET}/${filename}`
 
-    const { error: uploadError } = await supabase.storage
-      .from(FOOD_IMAGE_BUCKET)
-      .upload(filename, file, {
-        cacheControl: '3600',
-        upsert: false
-      })
+    // Convert file to buffer
+    const arrayBuffer = await file.arrayBuffer()
+    const buffer = Buffer.from(arrayBuffer)
 
-    if (uploadError) {
-      console.error('Supabase upload error:', uploadError)
-      return NextResponse.json(
-        { error: 'Failed to upload image to storage' },
-        { status: 500 }
-      )
-    }
-
-    const { data: urlData } = supabase.storage
-      .from(FOOD_IMAGE_BUCKET)
-      .getPublicUrl(filename)
-
+    // Get image dimensions using Sharp
     let dimensions = null
     try {
-      const arrayBuffer = await file.arrayBuffer()
-      const buffer = Buffer.from(arrayBuffer)
       const metadata = await sharp(buffer).metadata()
-      dimensions = { 
-        width: metadata.width || 0, 
-        height: metadata.height || 0 
+      dimensions = {
+        width: metadata.width || 0,
+        height: metadata.height || 0
       }
     } catch (error) {
       console.warn('Could not get image dimensions:', error)
       dimensions = { width: 0, height: 0 }
     }
 
+    // Save file to public/images/food directory
+    const publicDir = path.join(process.cwd(), 'public', 'images', 'food')
+    const filePath = path.join(publicDir, filename)
+
+    await writeFile(filePath, buffer)
+
+    // Save to database
     const image = await prisma.foodImage.create({
       data: {
         filename,
-        url: urlData.publicUrl,
-        storagePath,
         alt: alt || filename.replace(/\.[^/.]+$/, ""),
         fileSize: file.size,
         mimeType: file.type,
@@ -121,8 +106,11 @@ export async function POST(request: NextRequest) {
         order: 0
       }
     })
-    
-    return NextResponse.json(image)
+
+    return NextResponse.json({
+      ...image,
+      url: `/images/food/${filename}`
+    })
   } catch (error) {
     console.error('Upload error:', error)
     return NextResponse.json(

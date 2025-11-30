@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
-import { supabase } from '@/lib/supabase'
+import { unlink } from 'fs/promises'
+import path from 'path'
 
 export async function DELETE(
   request: NextRequest,
@@ -19,16 +20,16 @@ export async function DELETE(
       )
     }
 
-    // Delete from Supabase storage
-    const { error: deleteError } = await supabase.storage
-      .from('food-images')
-      .remove([image.filename])
-
-    if (deleteError) {
-      console.error('Supabase delete error:', deleteError)
+    // Delete file from local storage
+    const filePath = path.join(process.cwd(), 'public', 'images', 'food', image.filename)
+    try {
+      await unlink(filePath)
+    } catch (error) {
+      console.error('File deletion error:', error)
+      // Continue with database deletion even if file deletion fails
     }
 
-    // Delete from database
+    // Delete from database (hard delete for food images)
     await prisma.foodImage.delete({
       where: { id }
     })

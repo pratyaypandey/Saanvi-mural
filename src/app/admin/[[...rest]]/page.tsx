@@ -198,10 +198,6 @@ const AdminPage = () => {
     return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i]
   }
 
-  const getStoragePercentage = () => {
-    const maxStorage = 1 * 1024 * 1024 * 1024 // 1GB
-    return Math.round((storageUsage / maxStorage) * 100)
-  }
 
   const formatDate = (dateString: string) => {
     if (!dateString) return 'Unknown date'
@@ -263,42 +259,18 @@ const AdminPage = () => {
               {/* Mural Images Storage */}
               <div>
                 <h3 className="text-lg font-medium mb-3 text-gray-700">Mural Images</h3>
-                <div className="flex justify-between text-sm text-gray-600 mb-2">
-                  <span>Used: {formatFileSize(storageUsage)}</span>
-                  <span>1 GB limit</span>
-                </div>
-                <div className="w-full bg-gray-200 rounded-full h-2">
-                  <div 
-                    className={`h-2 rounded-full transition-all ${
-                      getStoragePercentage() > 80 ? 'bg-red-500' : 
-                      getStoragePercentage() > 60 ? 'bg-yellow-500' : 'bg-blue-500'
-                    }`}
-                    style={{ width: `${Math.min(getStoragePercentage(), 100)}%` }}
-                  ></div>
-                </div>
-                <div className="text-sm text-gray-500 mt-1">
-                  {getStoragePercentage()}% used • {images.length} images
+                <div className="text-sm text-gray-600 mb-2">
+                  <span className="font-semibold text-lg text-blue-600">{formatFileSize(storageUsage)}</span>
+                  <span className="ml-2">• {images.length} images</span>
                 </div>
               </div>
 
               {/* Food Images Storage */}
               <div>
                 <h3 className="text-lg font-medium mb-3 text-gray-700">Food Images</h3>
-                <div className="flex justify-between text-sm text-gray-600 mb-2">
-                  <span>Used: {formatFileSize(foodStorageUsage)}</span>
-                  <span>1 GB limit</span>
-                </div>
-                <div className="w-full bg-gray-200 rounded-full h-2">
-                  <div 
-                    className={`h-2 rounded-full transition-all ${
-                      (foodStorageUsage / (1024 * 1024 * 1024) * 100) > 80 ? 'bg-red-500' : 
-                      (foodStorageUsage / (1024 * 1024 * 1024) * 100) > 60 ? 'bg-yellow-500' : 'bg-blue-500'
-                    }`}
-                    style={{ width: `${Math.min((foodStorageUsage / (1024 * 1024 * 1024) * 100), 100)}%` }}
-                  ></div>
-                </div>
-                <div className="text-sm text-gray-500 mt-1">
-                  {Math.round((foodStorageUsage / (1024 * 1024 * 1024) * 100))}% used • {foodImages.length} images
+                <div className="text-sm text-gray-600 mb-2">
+                  <span className="font-semibold text-lg text-orange-600">{formatFileSize(foodStorageUsage)}</span>
+                  <span className="ml-2">• {foodImages.length} images</span>
                 </div>
               </div>
             </div>
